@@ -275,10 +275,10 @@ export function parseBankTx(
 
   // Direction header: SCB "รายการเงินเข้า/ออก", KTB "เงินเข้า/ออก". Exact match
   // so promo copy mentioning transfers can't slip through.
-  // LINE BK Alerts uses English "Deposit" / "Withdraw/Transfer".
-  const header = trimmed.find((t) => /^((รายการ)?เงิน(เข้า|ออก)|Deposit|Withdraw\/Transfer)$/.test(t));
+  // LINE BK Alerts: "Deposit"/"Withdraw/Transfer" (EN) or "ฝาก/รับเงิน"/"ถอน/โอนเงิน" (TH).
+  const header = trimmed.find((t) => /^((รายการ)?เงิน(เข้า|ออก)|Deposit|Withdraw\/Transfer|ฝาก\/รับเงิน|ถอน\/โอนเงิน)$/.test(t));
   if (!header) return null;
-  const direction = /เข้า$|^Deposit$/.test(header) ? "in" : "out";
+  const direction = /เข้า$|^Deposit$|^ฝาก/.test(header) ? "in" : "out";
 
   const valueAfter = (label: RegExp): string | undefined => valueAfterIn(trimmed, label);
 
@@ -288,7 +288,8 @@ export function parseBankTx(
   const amount =
     parseAmount(trimmed.find((t) => /^[+-][\d,]+(\.\d+)?/.test(t))) ??
     parseAmount(valueAfter(/^จำนวนเงิน$/)) ??
-    parseAmount(trimmed.find((t) => /^฿\s*[\d,]+(\.\d+)?$/.test(t))); // LINE BK "฿20.00"
+    parseAmount(trimmed.find((t) => /^฿\s*[\d,]+(\.\d+)?$/.test(t))) ?? // LINE BK EN "฿20.00"
+    parseAmount(trimmed.find((t) => /^[\d,]+(\.\d+)?\s*บาท$/.test(t))); // LINE BK TH "10.00 บาท"
   if (amount === undefined || amount <= 0) return null;
 
   // Which bank sent this — from the OA's own display name, so an OA we can
@@ -349,7 +350,8 @@ export function parseBankTx(
   const txDate =
     valueAfter(/^(วันที่\s*\/\s*เวลา|วันที่ทำรายการ)$/) ??
     dateAfterHeader(trimmed, header) ??
-    trimmed.find((t) => /^\d{1,2} [A-Za-z]{3} \d{2} \d{1,2}:\d{2} [AP]M$/.test(t)); // LINE BK
+    trimmed.find((t) => /^\d{1,2} [A-Za-z]{3} \d{2} \d{1,2}:\d{2} [AP]M$/.test(t)) ?? // LINE BK EN
+    trimmed.find((t) => BARE_DATE.test(t))?.replace(/\s+/g, " "); // LINE BK TH
   if (txDate) tx.txDate = txDate;
 
   return tx;

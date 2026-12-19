@@ -3452,6 +3452,22 @@ describe("🏦 bank-tx — parseBankTx()", () => {
     expect(shouldForwardOaMessage(name, tx, ["tx_out"])).toBe(true);
   });
 
+  test("LINE BK Alerts Thai template — in and out", () => {
+    const name = "LINE BK Alerts";
+    const i = parseBankTx(name, fixture("linebk_in_th.txt"), NOW)!;
+    expect(i.eventType).toBe("tx_in");
+    expect(i.amount).toBe(20.34);
+    expect(i.account).toBe("xxx-x-x1329-x");
+    expect(i.bank).toBe("LINEBK");
+    expect(i.txDate).toBe("19 ธ.ค. 69 17:31");
+    const o = parseBankTx(name, fixture("linebk_out_th.txt"), NOW)!;
+    expect(o.eventType).toBe("tx_out");
+    expect(o.amount).toBe(10);
+    expect(o.account).toBe("xxx-x-x1329-x");
+    expect(o.sourceBank).toBe("LINEBK");
+    expect(o.txDate).toBe("19 ธ.ค. 69 17:32");
+  });
+
   test("KBank money-out: header decides direction even with an unsigned amount", () => {
     const nodes = ["รายการเงินออก", "7 ก.ย. 69 14:13  น.", "จากบัญชี", "xxx-x-x0133-x", "จำนวนเงิน", "15.00  บาท"]
       .map((text) => ({ type: "text", text }));
