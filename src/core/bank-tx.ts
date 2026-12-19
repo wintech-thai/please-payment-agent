@@ -77,6 +77,7 @@ function parseAmount(value: string | undefined): number | undefined {
 
 /** Bank-name tokens (EN codes + Thai names) → normalized bank code. */
 const BANK_PATTERNS: Array<[RegExp, string]> = [
+  [/line\s*bk/i, "LINEBK"], // before kbank: LINE BK is a KBank product but its own OA/template
   [/scb|ไทยพาณิชย์/i, "SCB"],
   [/ktb|krungthai|กรุงไทย/i, "KTB"],
   [/kbank|กสิกร/i, "KBANK"],
@@ -111,6 +112,9 @@ const MASKED_ACCOUNT = /^[\dXx]+(?:-[\dXx]+){2,}$/;
  * "SUEBPONG MONS" }. No masked-number token found → whole string as account.
  */
 function splitAccount(s: string): { account: string; name?: string } {
+  // LINE BK: "Main Account(xxx-x-x1329-x)" → account in parens, label outside.
+  const paren = s.match(/^(.*?)\s*\(([\dXx]+(?:-[\dXx]+)+)\)\s*$/);
+  if (paren) return { account: paren[2]!, name: paren[1]!.trim() || undefined };
   const cleaned = stripBankTokens(s);
   // A dash-segmented mask is the account itself — never carve a token out of it.
   if (MASKED_ACCOUNT.test(cleaned)) return { account: cleaned };
@@ -271,9 +275,10 @@ export function parseBankTx(
 
   // Direction header: SCB "รายการเงินเข้า/ออก", KTB "เงินเข้า/ออก". Exact match
   // so promo copy mentioning transfers can't slip through.
-  const header = trimmed.find((t) => /^(รายการ)?เงิน(เข้า|ออก)$/.test(t));
+  // LINE BK Alerts: "Deposit"/"Withdraw/Transfer" (EN) or "ฝาก/รับเงิน"/"ถอน/โอนเงิน" (TH).
+  const header = trimmed.find((t) => /^((รายการ)?เงิน(เข้า|ออก)|Deposit|Withdraw\/Transfer|ฝาก\/รับเงิน|ถอน\/โอนเงิน)$/.test(t));
   if (!header) return null;
-  const direction = header.endsWith("เข้า") ? "in" : "out";
+  const direction = /เข้า$|^Deposit$|^ฝาก/.test(header) ? "in" : "out";
 
   const valueAfter = (label: RegExp): string | undefined => valueAfterIn(trimmed, label);
 
@@ -282,7 +287,9 @@ export function parseBankTx(
   // to the "จำนวนเงิน" row, which only a real tx bubble carries.
   const amount =
     parseAmount(trimmed.find((t) => /^[+-][\d,]+(\.\d+)?/.test(t))) ??
-    parseAmount(valueAfter(/^จำนวนเงิน$/));
+    parseAmount(valueAfter(/^จำนวนเงิน$/)) ??
+    parseAmount(trimmed.find((t) => /^฿\s*[\d,]+(\.\d+)?$/.test(t))) ?? // LINE BK EN "฿20.00"
+    parseAmount(trimmed.find((t) => /^[\d,]+(\.\d+)?\s*บาท$/.test(t))); // LINE BK TH "10.00 บาท"
   if (amount === undefined || amount <= 0) return null;
 
   // Which bank sent this — from the OA's own display name, so an OA we can
@@ -308,9 +315,11 @@ export function parseBankTx(
 
   // in: money flows จากบัญชี (source) → เข้าบัญชี (ours, destination)
   // out: money flows จากบัญชี (ours, source) → ไปยังบัญชี (destination)
-  const sourceRaw = valueAfter(/^จากบัญชี$/);
+  const sourceRaw = valueAfter(/^(จากบัญชี|From account)$/i);
   const destinationRaw =
-    direction === "in" ? valueAfter(/^เข้าบัญชี$/) : valueAfter(/^ไปยังบัญชี$/);
+    direction === "in"
+      ? valueAfter(/^(เข้าบัญชี|To Account)$/)
+      : valueAfter(/^(ไปยังบัญชี|To Account)$/);
   const source = sourceRaw ? splitAccount(sourceRaw) : undefined;
   const destination = destinationRaw ? splitAccount(destinationRaw) : undefined;
   if (source?.account) tx.sourceAccount = source.account;
@@ -339,7 +348,10 @@ export function parseBankTx(
   // KBank has no date label — the date sits in the header box, right after the
   // direction line ("รายการเงินเข้า" → "7 ก.ย. 69 14:13 น.").
   const txDate =
-    valueAfter(/^(วันที่\s*\/\s*เวลา|วันที่ทำรายการ)$/) ?? dateAfterHeader(trimmed, header);
+    valueAfter(/^(วันที่\s*\/\s*เวลา|วันที่ทำรายการ)$/) ??
+    dateAfterHeader(trimmed, header) ??
+    trimmed.find((t) => /^\d{1,2} [A-Za-z]{3} \d{2} \d{1,2}:\d{2} [AP]M$/.test(t)) ?? // LINE BK EN
+    trimmed.find((t) => BARE_DATE.test(t))?.replace(/\s+/g, " "); // LINE BK TH
   if (txDate) tx.txDate = txDate;
 
   return tx;
