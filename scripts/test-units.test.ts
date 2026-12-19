@@ -3427,6 +3427,31 @@ describe("🏦 bank-tx — parseBankTx()", () => {
     expect(shouldForwardOaMessage("KBank LIVE", tx, ["tx_out"])).toBe(false);
   });
 
+  test("LINE BK Alerts money-in parses — English header, ฿ amount, paren account", () => {
+    const name = "LINE BK Alerts";
+    const tx = parseBankTx(name, fixture("linebk_in.txt"), NOW)!;
+    expect(tx.eventType).toBe("tx_in");
+    expect(tx.amount).toBe(20);
+    expect(tx.bank).toBe("LINEBK");
+    expect(tx.account).toBe("xxx-x-x1329-x");
+    expect(tx.destinationAccountName).toBe("Main Account");
+    expect(tx.txDate).toBe("19 Dec 26 4:56 PM");
+    expect(shouldForwardOaMessage(name, tx, ["tx_in"])).toBe(true);
+    expect(shouldForwardOaMessage(name, tx, ["tx_out"])).toBe(false);
+    expect(knownBank(name)).toBeNull(); // ยังไม่มีตัวอย่างโปรฯ → fail open
+  });
+
+  test("LINE BK Alerts money-out parses — Withdraw/Transfer + From account", () => {
+    const name = "LINE BK Alerts";
+    const tx = parseBankTx(name, fixture("linebk_out.txt"), NOW)!;
+    expect(tx.eventType).toBe("tx_out");
+    expect(tx.amount).toBe(10);
+    expect(tx.account).toBe("xxx-x-x1329-x");
+    expect(tx.sourceBank).toBe("LINEBK");
+    expect(tx.txDate).toBe("19 Dec 26 4:59 PM");
+    expect(shouldForwardOaMessage(name, tx, ["tx_out"])).toBe(true);
+  });
+
   test("KBank money-out: header decides direction even with an unsigned amount", () => {
     const nodes = ["รายการเงินออก", "7 ก.ย. 69 14:13  น.", "จากบัญชี", "xxx-x-x0133-x", "จำนวนเงิน", "15.00  บาท"]
       .map((text) => ({ type: "text", text }));
